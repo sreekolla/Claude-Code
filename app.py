@@ -1,5 +1,6 @@
 import os
 import sqlite3
+from datetime import datetime
 
 from flask import Flask, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -105,6 +106,80 @@ def logout():
     return redirect(url_for("landing"))
 
 
+def _member_since(created_at):
+    """'2026-12-10 13:57:00' -> 'December 2026'; '' if missing or malformed."""
+    try:
+        return datetime.strptime(created_at[:10], "%Y-%m-%d").strftime("%B %Y")
+    except (TypeError, ValueError):
+        return ""
+
+
+def _initials(name):
+    parts = name.split()
+    if not parts:
+        return "?"
+    return (parts[0][0] + (parts[-1][0] if len(parts) > 1 else "")).upper()
+
+
+@app.route("/profile")
+def profile():
+    user_id = session.get("user_id")
+    if not user_id:
+        return redirect(url_for("login"))
+
+    conn = get_db()
+    try:
+        user = conn.execute(
+            "SELECT id, name, email, created_at FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+        if user is None:
+            session.clear()
+            return redirect(url_for("login"))
+
+        stats = conn.execute(
+            "SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count "
+            "FROM expenses WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        categories = conn.execute(
+            "SELECT category, SUM(amount) AS total, COUNT(*) AS count "
+            "FROM expenses WHERE user_id = ? "
+            "GROUP BY category ORDER BY total DESC",
+            (user_id,),
+        ).fetchall()
+        recent = conn.execute(
+            "SELECT id, date, category, description, amount "
+            "FROM expenses WHERE user_id = ? "
+            "ORDER BY date DESC, id DESC LIMIT 10",
+            (user_id,),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    total = stats["total"]
+    category_rows = [
+        {
+            "category": row["category"],
+            "total": row["total"],
+            "count": row["count"],
+            "pct": round(100 * row["total"] / total) if total > 0 else 0,
+        }
+        for row in categories
+    ]
+
+    return render_template(
+        "profile.html",
+        user=user,
+        initials=_initials(user["name"]),
+        member_since=_member_since(user["created_at"]),
+        total=total,
+        count=stats["count"],
+        categories=category_rows,
+        recent=recent,
+    )
+
+
 @app.route("/terms")
 def terms():
     return render_template("terms.html")
@@ -118,11 +193,6 @@ def privacy():
 # ------------------------------------------------------------------ #
 # Placeholder routes — students will implement these                  #
 # ------------------------------------------------------------------ #
-
-@app.route("/profile")
-def profile():
-    return "Profile page — coming in Step 4"
-
 
 @app.route("/expenses/add")
 def add_expense():
