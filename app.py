@@ -2,10 +2,18 @@ import os
 import sqlite3
 from datetime import datetime
 
-from flask import Flask, redirect, render_template, request, session, url_for
+from flask import Flask, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from database.db import get_db, init_db, seed_db
+from database.db import (
+    get_category_breakdown,
+    get_db,
+    get_expense_stats,
+    get_recent_expenses,
+    get_user,
+    init_db,
+    seed_db,
+)
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "dev-only-insecure-key")
@@ -13,6 +21,78 @@ app.secret_key = os.environ.get("SECRET_KEY", "dev-only-insecure-key")
 with app.app_context():
     init_db()
     seed_db()
+
+
+# ------------------------------------------------------------------ #
+# Profile helpers (Step 5)                                            #
+# ------------------------------------------------------------------ #
+
+def _valid_date(value):
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+        return value
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_range(args):
+    """Read optional ?from= / ?to= ISO dates. Invalid or empty -> None.
+    If from > to the two bounds are swapped."""
+    date_from = _valid_date(args.get("from", "").strip())
+    date_to = _valid_date(args.get("to", "").strip())
+    if date_from and date_to and date_from > date_to:
+        date_from, date_to = date_to, date_from
+    return date_from, date_to
+
+
+def _session_user():
+    """Return the logged-in user row, or None (clearing a stale session)."""
+    user_id = session.get("user_id")
+    if not user_id:
+        return None
+    user = get_user(user_id)
+    if user is None:
+        session.clear()
+    return user
+
+
+# === SECTION: transaction history ===
+def _recent_for(user_id, date_from, date_to):
+    rows = get_recent_expenses(user_id, date_from, date_to)
+    return [
+        {
+            "id": r["id"],
+            "date": r["date"],
+            "category": r["category"],
+            "description": r["description"],
+            "amount": r["amount"],
+        }
+        for r in rows
+    ]
+# === END SECTION: transaction history ===
+
+
+# === SECTION: summary stats ===
+def _stats_for(user_id, date_from, date_to):
+    row = get_expense_stats(user_id, date_from, date_to)
+    return {"total": row["total"], "count": row["count"]}
+# === END SECTION: summary stats ===
+
+
+# === SECTION: category breakdown ===
+def _categories_for(user_id, date_from, date_to):
+    rows = get_category_breakdown(user_id, date_from, date_to)
+    grand = sum(r["total"] for r in rows)
+    return [
+        {
+            "category": r["category"],
+            "total": r["total"],
+            "count": r["count"],
+            "pct": round(100 * r["total"] / grand) if grand else 0,
+        }
+        for r in rows
+    ]
+# === END SECTION: category breakdown ===
 
 
 # ------------------------------------------------------------------ #
@@ -121,63 +201,43 @@ def _initials(name):
     return (parts[0][0] + (parts[-1][0] if len(parts) > 1 else "")).upper()
 
 
+def _profile_data(user_id, date_from, date_to):
+    return {
+        **_stats_for(user_id, date_from, date_to),
+        "categories": _categories_for(user_id, date_from, date_to),
+        "recent": _recent_for(user_id, date_from, date_to),
+    }
+
+
 @app.route("/profile")
 def profile():
-    user_id = session.get("user_id")
-    if not user_id:
+    user = _session_user()
+    if user is None:
         return redirect(url_for("login"))
 
-    conn = get_db()
-    try:
-        user = conn.execute(
-            "SELECT id, name, email, created_at FROM users WHERE id = ?",
-            (user_id,),
-        ).fetchone()
-        if user is None:
-            session.clear()
-            return redirect(url_for("login"))
-
-        stats = conn.execute(
-            "SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count "
-            "FROM expenses WHERE user_id = ?",
-            (user_id,),
-        ).fetchone()
-        categories = conn.execute(
-            "SELECT category, SUM(amount) AS total, COUNT(*) AS count "
-            "FROM expenses WHERE user_id = ? "
-            "GROUP BY category ORDER BY total DESC",
-            (user_id,),
-        ).fetchall()
-        recent = conn.execute(
-            "SELECT id, date, category, description, amount "
-            "FROM expenses WHERE user_id = ? "
-            "ORDER BY date DESC, id DESC LIMIT 10",
-            (user_id,),
-        ).fetchall()
-    finally:
-        conn.close()
-
-    total = stats["total"]
-    category_rows = [
-        {
-            "category": row["category"],
-            "total": row["total"],
-            "count": row["count"],
-            "pct": round(100 * row["total"] / total) if total > 0 else 0,
-        }
-        for row in categories
-    ]
+    date_from, date_to = _parse_range(request.args)
+    data = _profile_data(user["id"], date_from, date_to)
 
     return render_template(
         "profile.html",
         user=user,
         initials=_initials(user["name"]),
         member_since=_member_since(user["created_at"]),
-        total=total,
-        count=stats["count"],
-        categories=category_rows,
-        recent=recent,
+        date_from=date_from or "",
+        date_to=date_to or "",
+        filtered=bool(date_from or date_to),
+        **data,
     )
+
+
+@app.route("/profile/summary")
+def profile_summary():
+    user = _session_user()
+    if user is None:
+        return jsonify({"error": "Not logged in"}), 401
+
+    date_from, date_to = _parse_range(request.args)
+    return jsonify(_profile_data(user["id"], date_from, date_to))
 
 
 @app.route("/terms")
