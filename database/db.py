@@ -94,3 +94,78 @@ def seed_db():
         conn.commit()
     finally:
         conn.close()
+
+
+# ------------------------------------------------------------------ #
+# Profile query helpers (Step 5)                                      #
+# ------------------------------------------------------------------ #
+
+def get_user(user_id):
+    """Return id, name, email, created_at for a user (never password_hash), or None."""
+    conn = get_db()
+    try:
+        return conn.execute(
+            "SELECT id, name, email, created_at FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+
+
+# === DB HELPER: transaction history ===
+def get_recent_expenses(user_id, date_from=None, date_to=None, limit=10):
+    sql = ("SELECT id, date, category, description, amount "
+           "FROM expenses WHERE user_id = ?")
+    params = [user_id]
+    if date_from:
+        sql += " AND date >= ?"
+        params.append(date_from)
+    if date_to:
+        sql += " AND date <= ?"
+        params.append(date_to)
+    sql += " ORDER BY date DESC, id DESC LIMIT ?"
+    params.append(limit)
+    conn = get_db()
+    try:
+        return conn.execute(sql, params).fetchall()
+    finally:
+        conn.close()
+# === END DB HELPER: transaction history ===
+
+
+# === DB HELPER: summary stats ===
+def get_expense_stats(user_id, date_from=None, date_to=None):
+    sql = "SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count FROM expenses WHERE user_id = ?"
+    params = [user_id]
+    if date_from:
+        sql += " AND date >= ?"
+        params.append(date_from)
+    if date_to:
+        sql += " AND date <= ?"
+        params.append(date_to)
+    conn = get_db()
+    try:
+        return conn.execute(sql, params).fetchone()
+    finally:
+        conn.close()
+# === END DB HELPER: summary stats ===
+
+
+# === DB HELPER: category breakdown ===
+def get_category_breakdown(user_id, date_from=None, date_to=None):
+    sql = ("SELECT category, SUM(amount) AS total, COUNT(*) AS count "
+           "FROM expenses WHERE user_id = ?")
+    params = [user_id]
+    if date_from:
+        sql += " AND date >= ?"
+        params.append(date_from)
+    if date_to:
+        sql += " AND date <= ?"
+        params.append(date_to)
+    sql += " GROUP BY category ORDER BY total DESC"
+    conn = get_db()
+    try:
+        return conn.execute(sql, params).fetchall()
+    finally:
+        conn.close()
+# === END DB HELPER: category breakdown ===
