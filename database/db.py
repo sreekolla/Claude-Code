@@ -96,6 +96,21 @@ def seed_db():
         conn.close()
 
 
+def add_expense(user_id, amount, category, date, description):
+    """Insert an expense for a user and return the new row id."""
+    conn = get_db()
+    try:
+        cur = conn.execute(
+            "INSERT INTO expenses (user_id, amount, category, date, description) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (user_id, amount, category, date, description),
+        )
+        conn.commit()
+        return cur.lastrowid
+    finally:
+        conn.close()
+
+
 # ------------------------------------------------------------------ #
 # Profile query helpers (Step 5)                                      #
 # ------------------------------------------------------------------ #

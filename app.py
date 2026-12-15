@@ -1,11 +1,14 @@
+import math
 import os
 import sqlite3
-from datetime import datetime
+from datetime import date, datetime
 
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from database.db import (
+    CATEGORIES,
+    add_expense as db_add_expense,
     get_category_breakdown,
     get_db,
     get_expense_stats,
@@ -261,9 +264,67 @@ def privacy():
 # Placeholder routes — students will implement these                  #
 # ------------------------------------------------------------------ #
 
-@app.route("/expenses/add")
+DESCRIPTION_MAX = 200
+
+
+def _parse_expense_form(form):
+    """Return (clean_values, error). error is None when the form is valid."""
+    raw_amount = form.get("amount", "").strip()
+    category = form.get("category", "")
+    expense_date = form.get("date", "").strip()
+    description = form.get("description", "").strip()
+
+    try:
+        amount = float(raw_amount)
+    except ValueError:
+        return None, "Please enter a valid amount."
+    if not math.isfinite(amount) or amount <= 0:
+        return None, "Amount must be greater than zero."
+    if category not in CATEGORIES:
+        return None, "Please choose a valid category."
+    if not _valid_date(expense_date):
+        return None, "Please enter a valid date."
+    if len(description) > DESCRIPTION_MAX:
+        return None, f"Description must be {DESCRIPTION_MAX} characters or fewer."
+
+    return {
+        "amount": round(amount, 2),
+        "category": category,
+        "date": expense_date,
+        "description": description,
+    }, None
+
+
+@app.route("/expenses/add", methods=["GET", "POST"])
 def add_expense():
-    return "Add expense — coming in Step 7"
+    user = _session_user()
+    if user is None:
+        return redirect(url_for("login"))
+
+    if request.method == "GET":
+        return render_template(
+            "add_expense.html",
+            categories=CATEGORIES,
+            form={"date": date.today().isoformat()},
+        )
+
+    clean, error = _parse_expense_form(request.form)
+    if error:
+        return render_template(
+            "add_expense.html",
+            categories=CATEGORIES,
+            form=request.form,
+            error=error,
+        ), 400
+
+    db_add_expense(
+        user["id"],
+        clean["amount"],
+        clean["category"],
+        clean["date"],
+        clean["description"],
+    )
+    return redirect(url_for("profile"))
 
 
 @app.route("/expenses/<int:id>/edit")

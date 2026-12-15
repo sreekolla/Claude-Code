@@ -123,6 +123,5 @@ def test_navbar_links_depend_on_login_state(client, login):
 
 
 def test_expense_placeholders_untouched(client):
-    assert b"coming in Step 7" in client.get("/expenses/add").data
     assert b"coming in Step 8" in client.get("/expenses/1/edit").data
     assert b"coming in Step 9" in client.get("/expenses/1/delete").data
