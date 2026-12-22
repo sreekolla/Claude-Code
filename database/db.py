@@ -111,8 +111,36 @@ def add_expense(user_id, amount, category, date, description):
         conn.close()
 
 
+def get_expense(expense_id, user_id):
+    """Return the expense row only if it belongs to the user, else None."""
+    conn = get_db()
+    try:
+        return conn.execute(
+            "SELECT id, amount, category, date, description "
+            "FROM expenses WHERE id = ? AND user_id = ?",
+            (expense_id, user_id),
+        ).fetchone()
+    finally:
+        conn.close()
+
+
+def update_expense(expense_id, user_id, amount, category, date, description):
+    """Update a user's expense. Return True if a row was changed."""
+    conn = get_db()
+    try:
+        cur = conn.execute(
+            "UPDATE expenses SET amount = ?, category = ?, date = ?, description = ? "
+            "WHERE id = ? AND user_id = ?",
+            (amount, category, date, description, expense_id, user_id),
+        )
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
 # ------------------------------------------------------------------ #
-# Profile query helpers (Step 5)                                      #
+# Profile query helpers (Step 5)                                    #
 # ------------------------------------------------------------------ #
 
 def get_user(user_id):

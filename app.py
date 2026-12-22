@@ -3,7 +3,7 @@ import os
 import sqlite3
 from datetime import date, datetime
 
-from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, abort, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from database.db import (
@@ -11,11 +11,13 @@ from database.db import (
     add_expense as db_add_expense,
     get_category_breakdown,
     get_db,
+    get_expense,
     get_expense_stats,
     get_recent_expenses,
     get_user,
     init_db,
     seed_db,
+    update_expense as db_update_expense,
 )
 
 app = Flask(__name__)
@@ -327,9 +329,44 @@ def add_expense():
     return redirect(url_for("profile"))
 
 
-@app.route("/expenses/<int:id>/edit")
+@app.route("/expenses/<int:id>/edit", methods=["GET", "POST"])
 def edit_expense(id):
-    return "Edit expense — coming in Step 8"
+    user = _session_user()
+    if user is None:
+        return redirect(url_for("login"))
+
+    expense = get_expense(id, user["id"])
+    if expense is None:
+        abort(404)
+
+    if request.method == "GET":
+        return render_template(
+            "edit_expense.html",
+            categories=CATEGORIES,
+            form=dict(expense),
+            expense_id=id,
+        )
+
+    clean, error = _parse_expense_form(request.form)
+    if error:
+        return render_template(
+            "edit_expense.html",
+            categories=CATEGORIES,
+            form=request.form,
+            expense_id=id,
+            error=error,
+        ), 400
+
+    if not db_update_expense(
+        id,
+        user["id"],
+        clean["amount"],
+        clean["category"],
+        clean["date"],
+        clean["description"],
+    ):
+        abort(404)
+    return redirect(url_for("profile"))
 
 
 @app.route("/expenses/<int:id>/delete")
