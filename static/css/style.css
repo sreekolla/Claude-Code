@@ -560,6 +560,15 @@ button.hero-btn {
 
 .form-input:focus { border-color: var(--accent); }
 
+select.form-input { background: var(--paper-card); cursor: pointer; }
+
+.form-optional { color: var(--ink-faint); font-weight: 400; }
+
+.profile-add-btn { margin-left: auto; align-self: center; white-space: nowrap; }
+
+.profile-edit-link { color: var(--accent); font-size: 0.875rem; text-decoration: none; }
+.profile-edit-link:hover { text-decoration: underline; }
+
 .form-input::placeholder { color: var(--ink-faint); }
 
 .btn-submit {

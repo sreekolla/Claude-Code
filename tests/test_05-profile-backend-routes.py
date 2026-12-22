@@ -358,7 +358,6 @@ def test_no_password_hash_in_responses(logged_in, path):
 # ------------------------------------------------------------------ #
 
 @pytest.mark.parametrize("path,marker", [
-    ("/expenses/add", "Step 7"),
     ("/expenses/1/edit", "Step 8"),
     ("/expenses/1/delete", "Step 9"),
 ])

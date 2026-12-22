@@ -114,6 +114,5 @@ def test_no_password_hash_in_json(client, login):
 
 
 def test_expense_placeholders_unchanged(client):
-    assert b"coming in Step 7" in client.get("/expenses/add").data
     assert b"coming in Step 8" in client.get("/expenses/1/edit").data
     assert b"coming in Step 9" in client.get("/expenses/1/delete").data
